@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Scrumban Board{% endblock %} · FIU</title>
+  <script>try{var t=localStorage.getItem('fiu-theme');if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('theme_css') }}">
+  {% block head %}{% endblock %}
+</head>
+<body>
+<header class="app-header">
+  <div class="app-header-in">
+    <a class="brand" href="{{ url_for('board') }}" aria-label="FIU Scrumban home">
+      {{ logo('knockout', 'block', 34) }}
+      <span class="brand-title"><b>Scrumban Board</b><span>FIU Scrumban Board Project</span></span>
+    </a>
+    <nav class="nav" aria-label="Main">
+      <a href="{{ url_for('board') }}" class="{{ 'active' if page=='board' }}">Board</a>
+      <a href="{{ url_for('backlog_page') }}" class="{{ 'active' if page=='backlog' }}">Backlog</a>
+      <a href="{{ url_for('iterations_page') }}" class="{{ 'active' if page=='iterations' }}">Sprints</a>
+      <a href="{{ url_for('ceremonies_page') }}" class="{{ 'active' if page=='ceremonies' }}">Team Meetings</a>
+      <a href="{{ url_for('metrics_page') }}" class="{{ 'active' if page=='metrics' }}">Progress Charts</a>
+      <a href="{{ url_for('my_view') }}" class="{{ 'active' if page=='my' }}">My Work</a>
+      {% if perms.view_overview %}<a href="{{ url_for('coordinator') }}" class="{{ 'active' if page=='coordinator' }}">Team Overview</a>{% endif %}
+      {% if perms.manage_settings %}<a href="{{ url_for('settings_page') }}" class="{{ 'active' if page=='settings' }}">Settings</a>{% endif %}
+    </nav>
+    <span class="spacer"></span>
+    <div class="hdr-right">
+      <button class="icon-btn" id="theme-toggle" aria-label="Toggle dark mode">&#9790;</button>
+      <div style="position:relative">
+        <button class="icon-btn" id="bell" aria-label="Notifications">&#128276;<span class="dot" id="bell-dot" {% if not unread %}hidden{% endif %}>{{ unread }}</span></button>
+        <div class="notif-pop" id="notif-pop" hidden></div>
+      </div>
+      <div class="user-chip">
+        <span class="avatar">{{ user.initials }}</span>
+        <span class="who"><b>{{ user.display_name.split()[0] }}</b><span>{{ ROLE_LABELS[user.role] }}{% if flat %} · everyone equal{% endif %}</span></span>
+      </div>
+      <a class="icon-btn" href="{{ url_for('logout') }}" title="Sign out" aria-label="Sign out">&#10162;</a>
+    </div>
+  </div>
+</header>
+<main class="page">{% block content %}{% endblock %}</main>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script src="{{ url_for('static', filename='vendor/socket.io.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+<script>try{const s=io();s.on('board_changed',d=>document.dispatchEvent(new CustomEvent('board_changed',{detail:d})));s.on('planning_trigger',()=>document.dispatchEvent(new CustomEvent('planning_trigger')));}catch(e){}</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

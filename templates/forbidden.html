@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="panel gold-top empty" style="max-width:520px;margin:60px auto">
+  <h2>Not available for your role</h2>
+  <p>You're signed in as <b>{{ ROLE_LABELS[user.role] }}</b>. Ask an Admin if you need access to this page.</p>
+  <a class="btn btn-primary" href="{{ url_for('board') }}">Back to the board</a>
+</div>
+{% endblock %}

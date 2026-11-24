@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Progress Charts{% endblock %}
+{% block head %}<script src="{{ url_for('static', filename='vendor/plotly.min.js') }}"></script>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><div class="eyebrow">How the team is doing</div><h1>Progress Charts</h1>
+    <div class="sub">Where is work waiting, how long do tasks take, and how reliable are we?</div></div>
+  <div class="row"><details class="menu"><summary class="btn btn-secondary">&#8681; Export</summary><div class="menu-pop">
+      <a href="{{ url_for('export_pdf') }}">Summary report (PDF)</a><a href="{{ url_for('export_json') }}">Full board data (JSON)</a>
+      <a href="{{ url_for('export_cards') }}">Task list (spreadsheet)</a><a href="{{ url_for('export_measures') }}">Success measures (spreadsheet)</a></div></details></div>
+</div>
+<div class="tabs" id="tabs"><button class="tab active" data-t="flow">Progress</button><button class="tab" data-t="gates">Success measures</button></div>
+
+<section id="flow">
+  <div class="kpis" id="kpis"></div>
+  <div class="banner" id="sle" style="display:none"></div>
+  <div class="grid g2">
+    <div class="panel" style="grid-column:1/-1"><div class="chart tall" id="ch-cfd"></div><div class="chart-note">If a colored band keeps getting wider, work is piling up in that column. Bands that stay the same width mean work is moving steadily.</div></div>
+    <div class="panel"><div class="chart" id="ch-cycle"></div><div class="chart-note">The dashed lines show how long 50%, 85% and 95% of tasks take to finish. Use them to tell people how long a task usually takes.</div></div>
+    <div class="panel"><div class="row" style="justify-content:flex-end"><label class="small muted" for="gran">Show by</label><select id="gran" style="width:auto"><option value="week">Week</option><option value="day">Day</option></select></div><div class="chart" id="ch-through" style="height:310px"></div></div>
+    <div class="panel"><div class="chart" id="ch-aging"></div><div class="chart-note">Each dot is a card that is open now. The gold bars show how long cards usually stay in each column.</div></div>
+    <div class="panel"><div class="chart" id="ch-burnup"></div></div>
+    <div class="panel"><div class="chart sm" id="ch-types"></div></div>
+    <div class="panel"><div class="chart sm" id="ch-work"></div></div>
+    <div class="panel" style="grid-column:1/-1"><div class="chart sm" id="ch-cols"></div></div>
+  </div>
+</section>
+
+<section id="gates" hidden>
+  <div id="gate-banner"></div><div id="gate-list"></div>
+  <div class="grid g2" style="margin-top:16px;align-items:start">
+    <div class="panel"><div class="panel-title"><h3>Weekly use of the board (last 4 weeks)</h3></div><div class="table-wrap"><table class="t"><thead><tr><th>Week</th><th>People who used it</th><th>On 3 or more days</th><th>Share</th></tr></thead><tbody id="dau-rows"></tbody></table></div></div>
+    <div class="panel"><div class="panel-title"><h3>Serious problems log</h3><span class="chip" id="open-ct"></span></div><div id="issues"></div>
+      <form id="issue-form" class="row" style="margin-top:12px;flex-wrap:nowrap" hidden><input id="iss-title" class="grow" placeholder="Write down a problem you found…"><select id="iss-sev" style="width:auto"><option value="critical">Critical</option><option value="major">Major</option><option value="minor">Minor</option></select><button class="btn btn-secondary btn-sm">Add</button></form>
+      <hr style="border:0;border-top:1px solid var(--border);margin:16px 0">
+      <h3>Waiting time in Sprint 1 (starting point)</h3><p class="small muted">The average hours a card sat in a column before moving on. Success measure 3 compares today's waiting time with this number.</p>
+      <form id="base-form" class="row" style="flex-wrap:nowrap" hidden><input id="base-val" type="number" min="1" step="0.1" placeholder="hours" style="max-width:140px"><button class="btn btn-secondary btn-sm">Save starting point</button></form></div>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+const CH={cfd:'ch-cfd',cycle:'ch-cycle',throughput:'ch-through',aging:'ch-aging',burnup:'ch-burnup',types:'ch-types',workload:'ch-work',columns:'ch-cols'};
+let LAST=null;
+const num=(v,s='')=>v===null||v===undefined?'<span class="muted">n/a</span>':v+(s?`<small>${s}</small>`:'');
+function kpis(k){
+  const u=k.wip_util; const cls=u===null?'':u>100?'bad':u>=85?'warn':'';
+  $('#kpis').innerHTML=`
+   <div class="kpi"><div class="lbl">Average time to finish</div><div class="val hl">${num(k.avg_cycle,'days')}</div><div class="hint">from start to done, ${k.completed_90d} cards in the last 90 days</div></div>
+   <div class="kpi"><div class="lbl">Average time from request to done</div><div class="val">${num(k.avg_lead,'days')}</div><div class="hint">from created to done</div></div>
+   <div class="kpi"><div class="lbl">Tasks finished per week</div><div class="val">${num(k.weekly_throughput,'/ wk')}</div><div class="hint">${k.throughput_this_week} finished in the last 7 days</div></div>
+   <div class="kpi"><div class="lbl">Time spent working</div><div class="val">${num(k.flow_efficiency,'%')}</div><div class="hint">share of the time a task was actually being worked on</div></div>
+   <div class="kpi"><div class="lbl">Work limit in use</div><div class="val">${num(u===null?null:Math.round(u),'%')}</div><div class="meter"><i class="${cls}" style="width:${Math.min(u||0,100)}%"></i></div><div class="hint">${k.wip_used} cards in limited columns, room for ${k.wip_cap}${u>100?' &middot; <b style="color:var(--magenta)">over</b>':''}</div></div>`;
+}
+async function loadFlow(){
+  const r=await api(`/api/analytics?theme=${getTheme()}&gran=${$('#gran').value}`); if(!r.ok) return; LAST=r.data;
+  kpis(r.data.kpis);
+  const s=r.data.sle, b=$('#sle');
+  if(s){b.style.display='flex';b.innerHTML=`<span class="big">&#127919;</span><div><b>Typical finish time:</b> half of the cards are done within <b>${s.p50} days</b>, 85% within <b>${s.p85} days</b> and 95% within <b>${s.p95} days</b> of starting work (${s.n} cards).</div>`;}
+  for(const [k,id] of Object.entries(CH)){
+    const f=r.data.charts[k]; Plotly.react(id,f.data,f.layout,{responsive:true,displaylogo:false,modeBarButtonsToRemove:['lasso2d','select2d']});
+  }
+}
+async function loadGates(){
+  const r=await api('/api/measures'); if(!r.ok) return; const s=r.data.summary, can=r.data.can_manage;
+  const gate=(n,name,d,m,fmt)=>`<div class="gate ${m.pass?'pass':m.has_data?'fail':''}"><div><div class="name">${n} &middot; ${name}</div><div class="detail">${d}</div></div>
+    <div class="row"><div class="score">${m.has_data?fmt:'n/a'}</div><span class="status-tag ${m.pass?'st-pass':m.has_data?'st-fail':'st-none'}">${m.pass?'Pass':m.has_data?'Below ' + m.threshold + '%':'No data'}</span></div></div>`;
+  $('#gate-banner').innerHTML=`<div class="banner ${s.ready_for_sponsor?'':''}" style="border-left:6px solid ${s.ready_for_sponsor?'var(--gold)':'var(--magenta)'}"><span class="big">${s.ready_for_sponsor?'&#10004;':'&#9888;'}</span><div><b>${s.ready_for_sponsor?'Ready for review.':'Not ready for review yet.'}</b> All three measures must pass and there must be no open serious problems.</div></div>`;
+  $('#gate-list').innerHTML=
+    gate(1,'Weekly use of the board',`${s.m1.three_plus_days} of ${s.m1.active_users} people opened the board on 3 or more days (${s.m1.window_start} to ${s.m1.window_end}). Target &ge; ${s.m1.threshold}%.`,s.m1,s.m1.pct+'%')+
+    gate(2,'Work limit breaks fixed within 5 minutes',`${s.m2.corrected_within_5min} of ${s.m2.violations} limit breaks were fixed within five minutes (${s.m2.corrected_eventually} fixed in the end). Target &ge; ${s.m2.threshold}%.`,s.m2,s.m2.pct+'%')+
+    gate(3,'Less waiting time than in Sprint 1',s.m3.baseline_hours?`Sprint 1: ${s.m3.baseline_hours} h, now: ${s.m3.current_hours} h (${s.m3.samples} stays). Target: at least ${s.m3.threshold}% less.`:'No starting point saved yet. Enter one on the right.',s.m3,s.m3.pct+'%');
+  $('#dau-rows').innerHTML=s.weekly.map(w=>`<tr><td>${w.window_start} &ndash; ${w.window_end}</td><td>${w.active_users}</td><td>${w.three_plus_days}</td><td><b>${w.has_data?w.pct+'%':'n/a'}</b></td></tr>`).join('');
+  $('#open-ct').textContent=s.open_critical_issues+' open serious problems';
+  $('#issues').innerHTML=r.data.issues.map(i=>`<div class="row" style="padding:6px 0;border-bottom:1px solid var(--border)"><span class="status-tag ${i.resolved?'st-done':i.severity==='critical'?'st-blocked':'st-planned'}">${i.resolved?'resolved':i.severity}</span><span class="grow">${esc(i.title)}</span>${can&&!i.resolved?`<button class="btn btn-ghost btn-sm" data-res="${i.id}">Resolve</button>`:''}</div>`).join('')||'<div class="muted">No issues logged.</div>';
+  $$('[data-res]').forEach(b=>b.onclick=async()=>{await api(`/api/issues/${b.dataset.res}/resolve`,{method:'POST',body:{}});loadGates();});
+  $('#issue-form').hidden=!can; $('#base-form').hidden=!can;
+}
+document.addEventListener('DOMContentLoaded',()=>{
+  $$('#tabs .tab').forEach(t=>t.onclick=()=>{$$('#tabs .tab').forEach(x=>x.classList.toggle('active',x===t));$('#flow').hidden=t.dataset.t!=='flow';$('#gates').hidden=t.dataset.t!=='gates';
+    if(t.dataset.t==='flow') Object.values(CH).forEach(id=>Plotly.Plots.resize(id)); else loadGates();});
+  loadFlow();
+  $('#gran').onchange=loadFlow;
+  document.addEventListener('themechange',()=>{ if(LAST) loadFlow(); });
+  $('#issue-form').onsubmit=async e=>{e.preventDefault();const t=$('#iss-title').value.trim();if(!t)return;const r=await api('/api/issues',{method:'POST',body:{title:t,severity:$('#iss-sev').value}});r.ok?($('#iss-title').value='',loadGates()):toast('Error',r.data.error,'error');};
+  $('#base-form').onsubmit=async e=>{e.preventDefault();const r=await api('/api/baseline',{method:'POST',body:{value:$('#base-val').value}});r.ok?(toast('Starting point saved','','success'),loadGates()):toast('Error',r.data.error,'error');};
+  document.addEventListener('board_changed',debounce(()=>{loadFlow(); if(!$('#gates').hidden) loadGates();},800));
+});
+</script>
+{% endblock %}

@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Coordinator{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><div class="eyebrow">For Product Owners and Admins</div><h1>Team overview</h1>
+    <div class="sub">Which cards are stuck, who has too much work, and are we reaching our goals?</div></div>
+  <a class="btn btn-secondary" href="{{ url_for('export_pdf') }}">&#8681; Summary report (PDF)</a>
+</div>
+<div class="kpis">
+  <div class="kpi"><div class="lbl">Finished</div><div class="val hl">{{ ov.done_pct }}<small>%</small></div><div class="hint">{{ ov.done }} of {{ ov.total }} cards</div></div>
+  <div class="kpi" {% if ov.stalled %}style="border-top-color:var(--magenta)"{% endif %}><div class="lbl">Stuck</div><div class="val">{{ ov.stalled|length }}</div><div class="hint">idle &gt; {{ ov.stale_days }} days</div></div>
+  <div class="kpi" {% if ov.blocked %}style="border-top-color:var(--magenta)"{% endif %}><div class="lbl">Blocked</div><div class="val">{{ ov.blocked }}</div><div class="hint">{{ ov.overdue }} overdue</div></div>
+  <div class="kpi"><div class="lbl">Cards with no owner</div><div class="val">{{ ov.unassigned }}</div><div class="hint">no owner yet</div></div>
+  <div class="kpi" {% if violations %}style="border-top-color:var(--magenta)"{% endif %}><div class="lbl">Work limit breaks</div><div class="val">{{ violations }}</div><div class="hint">not fixed yet</div></div>
+</div>
+{% if op.triggered %}<div class="banner trigger"><span class="big">&#9888;</span><div class="grow"><b>Time to plan:</b> {{ op.ready_column }} has only {{ op.ready_count }} card(s), below the minimum of {{ op.threshold }}.</div><a class="btn" href="{{ url_for('backlog_page') }}">Open the backlog</a></div>{% endif %}
+<div class="grid g2" style="align-items:start">
+  <section class="panel"><div class="panel-title"><h3>Stuck and blocked cards</h3></div>
+    <div class="table-wrap"><table class="t"><thead><tr><th>Card</th><th>Column</th><th>Owner</th><th>Idle</th></tr></thead><tbody>
+    {% for r in ov.stalled %}<tr><td><a href="{{ url_for('card_page', card_id=r.id) }}"><b>{{ r.key }}</b></a> {{ r.title }}{% if r.blocked %} <span class="status-tag st-blocked">blocked</span>{% endif %}</td><td>{{ r.col }}</td><td>{{ r.owner }}</td><td><span class="age bad">{{ r.idle_days }}d</span></td></tr>
+    {% else %}<tr><td colspan="4" class="empty">Nothing is stalled. 👏</td></tr>{% endfor %}</tbody></table></div></section>
+  <section class="panel"><div class="panel-title"><h3>Team workload</h3><span class="chip">limit {{ ov.member_limit }} each</span></div>
+    {% for w in ov.workload %}<div style="margin-bottom:12px"><div class="row small" style="justify-content:space-between"><b>{{ w.owner }}</b><span {% if w.active > w.limit %}style="color:var(--magenta);font-weight:800"{% endif %}>{{ w.active }} / {{ w.limit }}{% if w.active > w.limit %} &middot; over by {{ w.active - w.limit }}{% endif %}</span></div>
+      <div class="meter"><i class="{{ 'bad' if w.active > w.limit else 'warn' if w.active == w.limit else '' }}" style="width:{{ [w.active / (w.limit or 1) * 100, 100]|min }}%"></i></div></div>
+    {% else %}<div class="empty">Nobody has active work.</div>{% endfor %}</section>
+  <section class="panel"><div class="panel-title"><h3>Column status</h3></div>
+    <table class="t"><thead><tr><th>Column</th><th>Cards</th><th>Limit</th><th>State</th></tr></thead><tbody>
+    {% for c in colinfo %}<tr><td>{{ c.name }}</td><td>{{ c.count }}</td><td>{% if c.limit %}{{ c.limit }} <span class="chip">{{ c.mode }}</span>{% else %}–{% endif %}</td>
+      <td>{% if c.state == 'over' %}<span class="status-tag st-blocked">Over limit</span>{% elif c.state == 'at_limit' %}<span class="status-tag st-active">At limit</span>{% elif c.state == 'ok' %}<span class="status-tag st-planned">OK</span>{% else %}–{% endif %}</td></tr>{% endfor %}</tbody></table></section>
+  <section class="panel"><div class="panel-title"><h3>Success measures</h3><a href="{{ url_for('metrics_page') }}" class="small">details &rarr;</a></div>
+    {% for n,m,label in [(1,summary.m1,'Weekly use of the board'),(2,summary.m2,'Work limit breaks fixed in 5 min'),(3,summary.m3,'Less waiting than Sprint 1')] %}
+    <div class="gate {{ 'pass' if m.pass else 'fail' if m.has_data else '' }}" style="padding:10px 14px"><div><div class="name">{{ n }} · {{ label }}</div><div class="detail">target ≥ {{ m.threshold|int }}%</div></div>
+      <div class="row"><div class="score" style="font-size:1.4rem">{{ (m.pct|string + '%') if m.has_data else 'n/a' }}</div><span class="status-tag {{ 'st-pass' if m.pass else 'st-fail' if m.has_data else 'st-none' }}">{{ 'Pass' if m.pass else 'Below' if m.has_data else 'No data' }}</span></div></div>{% endfor %}
+    <div class="small muted">Open serious problems: <b>{{ summary.open_critical_issues }}</b> &middot; Ready for review: <b>{{ 'Yes' if summary.ready_for_sponsor else 'Not yet' }}</b></div></section>
+</div>
+{% endblock %}

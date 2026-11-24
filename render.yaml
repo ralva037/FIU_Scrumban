@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: fiu-scrumban-board
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn -w 1 --threads 100 app:app
+    healthCheckPath: /api/ping
+    disk:
+      name: scrumban-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: SCRUMBAN_DB
+        value: /var/data/scrumban.db
+      - key: SECRET_KEY
+        generateValue: true
+      - key: PW_DANIEL
+        sync: false
+      - key: PW_MASOUD
+        sync: false
+      - key: PW_VIEWER
+        sync: false
+      - key: PW_TESTDEV
+        sync: false
+      - key: PW_TESTVIEW
+        sync: false
+      - key: PW_RAUL
+        sync: false
+      - key: PW_CHRISTOPHER
+        sync: false
+      - key: PW_CRISTIAN
+        sync: false

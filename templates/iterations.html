@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Sprints{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><div class="eyebrow">Work periods</div><h1>Sprints</h1>
+    <div class="sub">A sprint is a short work period (usually 2 weeks) with a goal. When you close a sprint, unfinished cards move to the next one.</div></div>
+  {% if perms.manage_iterations %}<button class="btn btn-primary" id="new-it">+ New sprint</button>{% endif %}
+</div>
+<div id="its" class="grid g2"></div>
+{% endblock %}
+{% block scripts %}
+<script>
+const CAN = {{ 'true' if perms.manage_iterations else 'false' }}; let ITS = [];
+const addDays=(d,n)=>{const x=new Date(d+'T00:00:00');x.setDate(x.getDate()+n);return x.toISOString().slice(0,10);};
+async function load(){
+  const r=await api('/api/iterations'); if(!r.ok) return; ITS=r.data.iterations;
+  const order={active:0,planned:1,closed:2};
+  ITS.sort((a,b)=>order[a.status]-order[b.status]||a.start_date.localeCompare(b.start_date));
+  $('#its').innerHTML=ITS.map(i=>`<article class="panel iter ${i.status}">
+    <div class="panel-title"><div><h2>${esc(i.name)}</h2><div class="small muted">${fmtDate(i.start_date)} &ndash; ${fmtDate(i.end_date)} &middot; ${i.weeks} week${i.weeks>1?'s':''}</div></div>
+      <span class="status-tag st-${i.status==='active'?'active':i.status==='closed'?'done':'planned'}">${i.status}</span></div>
+    <p style="margin:0 0 12px"><b>Goal:</b> ${i.goal?esc(i.goal):'<span class="muted">No goal set</span>'}</p>
+    <div class="row small" style="justify-content:space-between"><span>${i.done} of ${i.total} cards done</span><b>${i.pct}%</b></div>
+    <div class="meter progress-lg"><i style="width:${i.pct}%"></i></div>
+    ${i.status==='active'?`<div class="small muted" style="margin-top:6px">${i.days_left} day(s) left of ${i.days_total}</div>`:''}
+    <div class="row" style="margin-top:14px"><button class="btn btn-ghost btn-sm" data-view="${i.id}">View cards</button><span class="spacer"></span>
+      ${CAN&&i.status==='planned'?`<button class="btn btn-primary btn-sm" data-start="${i.id}">Start</button><button class="btn btn-secondary btn-sm" data-edit="${i.id}">Edit</button><button class="btn btn-ghost btn-sm" data-del="${i.id}" style="color:var(--magenta)">Delete</button>`:''}
+      ${CAN&&i.status==='active'?`<button class="btn btn-secondary btn-sm" data-edit="${i.id}">Edit</button><button class="btn btn-navy btn-sm" data-close="${i.id}">Close sprint</button>`:''}</div>
+  </article>`).join('')||'<div class="empty panel">No sprints yet. The board works without them, but sprints help the team plan its work.</div>';
+  $$('[data-view]').forEach(b=>b.onclick=()=>viewCards(+b.dataset.view));
+  $$('[data-start]').forEach(b=>b.onclick=async()=>{const r=await api(`/api/iterations/${b.dataset.start}/start`,{method:'POST',body:{}}); r.ok?(toast('Sprint started','','success'),load()):toast('Cannot start',r.data.error,'error');});
+  $$('[data-del]').forEach(b=>b.onclick=async()=>{ if(await confirmDialog('Delete sprint?','Its cards will no longer belong to a sprint.','Delete',true)){await api('/api/iterations/'+b.dataset.del,{method:'DELETE'});load();}});
+  $$('[data-edit]').forEach(b=>b.onclick=()=>form(ITS.find(i=>i.id===+b.dataset.edit)));
+  $$('[data-close]').forEach(b=>b.onclick=()=>closeIt(ITS.find(i=>i.id===+b.dataset.close)));
+}
+function form(it){
+  const start = it?it.start_date:new Date().toISOString().slice(0,10), weeks = it?it.weeks:2;
+  const m=openModal({title:it?'Edit sprint':'New sprint',size:'',body:`<div class="form-grid">
+    <div class="full"><label class="f" for="i-name">Name</label><input id="i-name" value="${esc(it?it.name:'')}" placeholder="Sprint 7"></div>
+    <div class="full"><label class="f" for="i-goal">Sprint goal</label><textarea id="i-goal" placeholder="What should the team finish in this sprint?">${esc(it?it.goal:'')}</textarea></div>
+    <div><label class="f" for="i-start">Start date</label><input id="i-start" type="date" value="${start}"></div>
+    <div><label class="f" for="i-weeks">Length</label><select id="i-weeks">${[1,2,3,4].map(w=>`<option value="${w}" ${w===weeks?'selected':''}>${w} week${w>1?'s':''}</option>`).join('')}</select></div></div>`,
+    foot:'<button class="btn btn-secondary" data-no>Cancel</button><button class="btn btn-primary" data-go>Save</button>'});
+  $('[data-no]',m.el).onclick=m.close;
+  $('[data-go]',m.el).onclick=async()=>{
+    const s=$('#i-start',m.el).value, body={name:$('#i-name',m.el).value,goal:$('#i-goal',m.el).value,start_date:s,end_date:addDays(s,7*+$('#i-weeks',m.el).value-1)};
+    const r=await api(it?'/api/iterations/'+it.id:'/api/iterations',{method:it?'PATCH':'POST',body});
+    r.ok?(m.close(),toast('Saved','','success'),load()):toast('Could not save',r.data.error,'error');};
+}
+async function closeIt(it){
+  const d=await api('/api/iterations/'+it.id); const left=d.data.cards.filter(c=>c.column_kind!=='done');
+  const planned=ITS.filter(i=>i.status==='planned');
+  const m=openModal({title:'Close '+esc(it.name),size:'',body:`<p style="margin-top:0"><b>${it.done}</b> of ${it.total} cards finished. <b>${left.length}</b> unfinished card(s) will move to the next sprint.</p>
+    ${left.length?`<ul class="small">${left.slice(0,8).map(c=>`<li>${esc(c.key)} ${esc(c.title)}</li>`).join('')}</ul>
+    <label class="f" for="nx">Move unfinished cards to</label><select id="nx"><option value="">Create the next sprint automatically</option>${planned.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>`:''}`,
+    foot:'<button class="btn btn-secondary" data-no>Cancel</button><button class="btn btn-navy" data-go>Close sprint</button>'});
+  $('[data-no]',m.el).onclick=m.close;
+  $('[data-go]',m.el).onclick=async()=>{const nx=$('#nx',m.el);const r=await api(`/api/iterations/${it.id}/close`,{method:'POST',body:{next_id:nx&&nx.value?+nx.value:null}});
+    r.ok?(m.close(),toast('Sprint closed',r.data.rolled?`${r.data.rolled} card(s) moved to ${r.data.next}.`:'Everything was finished!','success'),load()):toast('Could not close',r.data.error,'error');};
+}
+async function viewCards(id){
+  const r=await api('/api/iterations/'+id); const i=r.data.iteration;
+  openModal({title:esc(i.name)+': cards',size:'wide',foot:null,body:`<table class="t"><thead><tr><th>Card</th><th>Priority</th><th>Person</th><th>Status</th></tr></thead><tbody>
+    ${r.data.cards.map(c=>`<tr><td><a href="/card/${c.id}"><b>${esc(c.key)}</b></a> ${esc(c.title)}${c.rollover_count?` <span class="chip">&#8635; ${c.rollover_count}</span>`:''}</td><td>${priBadge(c.priority)}</td><td>${avatar(c.assignee)}</td><td>${c.column_kind==='done'?'<span class="status-tag st-done">Done</span>':'<span class="status-tag st-planned">Open</span>'}</td></tr>`).join('')||'<tr><td colspan="4" class="empty">No cards in this iteration.</td></tr>'}</tbody></table>`});
+}
+document.addEventListener('DOMContentLoaded',()=>{load(); const n=$('#new-it'); if(n) n.onclick=()=>form(null);});
+</script>
+{% endblock %}

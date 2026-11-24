@@ -1,0 +1,8 @@
+flask
+flask-socketio
+simple-websocket
+waitress
+sqlalchemy>=2.0
+plotly>=5.18
+reportlab
+gunicorn

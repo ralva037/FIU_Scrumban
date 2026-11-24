@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}My View{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><div class="eyebrow">Your work</div><h1>Hi {{ user.display_name.split()[0] }}, here's your work</h1>
+    <div class="sub">Your cards, what's overdue and what's blocked.</div></div>
+  <a class="btn btn-secondary" href="{{ url_for('board') }}?assignee=me">Open the board &rarr;</a>
+</div>
+<div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+  <div class="kpi"><div class="lbl">My open cards</div><div class="val hl">{{ open_rows|length }}</div><div class="hint">{{ mine_done }} finished</div></div>
+  <div class="kpi" {% if overdue %}style="border-top-color:var(--magenta)"{% endif %}><div class="lbl">Overdue</div><div class="val" {% if overdue %}style="color:var(--magenta)"{% endif %}>{{ overdue|length }}</div><div class="hint">past their due date</div></div>
+  <div class="kpi" {% if blocked %}style="border-top-color:var(--magenta)"{% endif %}><div class="lbl">Blocked</div><div class="val" {% if blocked %}style="color:var(--magenta)"{% endif %}>{{ blocked|length }}</div><div class="hint">waiting on something</div></div>
+  <div class="kpi"><div class="lbl">Tasks in progress</div><div class="val">{{ active_count }}<small>/ {{ limit }}</small></div>
+    <div class="meter"><i class="{{ 'bad' if active_count > limit else 'warn' if active_count == limit else '' }}" style="width:{{ [active_count / (limit or 1) * 100, 100]|min }}%"></i></div><div class="hint">your limit for tasks in progress</div></div>
+</div>
+<div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:start">
+  <section class="panel">
+    <div class="panel-title"><h3>My cards</h3></div>
+    <div class="table-wrap"><table class="t"><thead><tr><th>Card</th><th>Where</th><th>Priority</th><th>Due</th><th>Age</th></tr></thead><tbody>
+    {% for c in rows %}{% if c.column_kind != 'done' %}
+      <tr {% if c.blocked %}class="hl-row"{% endif %}>
+        <td><a href="{{ url_for('card_page', card_id=c.id) }}"><b>{{ c.key }}</b></a> {{ c.title }}{% if c.blocked %}<div class="small" style="color:var(--magenta)">&#9888; {{ c.block_reason or 'Blocked' }}</div>{% endif %}</td>
+        <td><span class="status-tag {{ 'st-progress' if c.column_kind in ('active','review') else 'st-blocked' if c.column_kind=='blocked' else 'st-planned' }}">{{ cols[c.column_id] }}</span></td>
+        <td><span class="badge pri-{{ c.priority }}">{{ c.priority }}</span></td>
+        <td {% if c.overdue %}style="color:var(--magenta);font-weight:800"{% endif %}>{{ c.due_date or '–' }}{% if c.overdue %} · overdue{% endif %}</td>
+        <td>{% if c.column_kind not in ('backlog','done') %}<span class="age {{ c.aging_level }}">{{ c.aging_days }}d</span>{% endif %}</td></tr>
+    {% endif %}{% else %}<tr><td colspan="5" class="empty">Nothing assigned to you.</td></tr>{% endfor %}
+    {% if not open_rows and rows %}<tr><td colspan="5" class="empty">All your cards are done. 🎉</td></tr>{% endif %}
+    </tbody></table></div>
+  </section>
+  <aside class="grid">
+    {% if iteration %}<div class="panel gold-top"><div class="eyebrow">Current sprint</div><h3>{{ iteration.name }}</h3>
+      <p class="small muted" style="margin:4px 0 10px">{{ iteration.goal }}</p>
+      <div class="row small" style="justify-content:space-between"><span>{{ iteration.done }} / {{ iteration.total }} done</span><b>{{ iteration.pct }}%</b></div>
+      <div class="meter progress-lg"><i style="width:{{ iteration.pct }}%"></i></div>
+      <div class="small muted" style="margin-top:6px">{{ iteration.days_left }} day(s) left</div></div>{% endif %}
+    <div class="panel"><div class="eyebrow">Whole team</div><h3>{{ done }} of {{ total }} cards done</h3>
+      <div class="meter progress-lg" style="margin-top:10px"><i style="width:{{ progress }}%"></i></div></div>
+  </aside>
+</div>
+{% endblock %}

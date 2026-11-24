@@ -1,0 +1,5 @@
+scrumban.db
+venv/
+__pycache__/
+*.pyc
+cloudflared.exe

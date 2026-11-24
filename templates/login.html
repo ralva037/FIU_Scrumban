@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · FIU Scrumban Board</title>
+  <script>try{var t=localStorage.getItem('fiu-theme');if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('theme_css') }}">
+</head>
+<body>
+{% set team = [
+  ("Masoud Sadjadi", "Product Owner"),
+  ("Daniel De Varona", "Team Leader/Documentation"),
+  ("Raul Alvarenga", "Developer & Designer/Scrum Master"),
+  ("Christopher Cifuentes", "Developer/QA Tester"),
+  ("Cristian Vargas", "Developer/Compliance"),
+] %}
+<div class="splash">
+  <section class="splash-art">
+    <div>{{ logo('knockout', 'block', 56) }}</div>
+    <div>
+      <div class="eyebrow" style="color:var(--bright)">Florida International University</div>
+      <h1>Keep work moving. <em>Finish what you start.</em> Deliver with confidence.</h1>
+      <p>A team board that combines a steady flow of tasks with regular planning. It limits how much work is in progress at one time, reminds you to plan new work when it is needed, shows how tasks move through the team, and makes sure every task is truly finished before it is marked as done.</p>
+      <div class="team">
+        <div class="eyebrow" style="color:var(--bright)">Our team</div>
+        <ul>{% for n, r in team %}<li><b>{{ n }}</b> - {{ r }}</li>{% endfor %}</ul>
+      </div>
+    </div>
+    <div class="splash-feats"><span>Work limits</span><span>Planning reminders</span><span>Progress charts</span><span>Team reviews</span></div>
+  </section>
+  <section class="splash-form">
+    <form class="login-card" method="post" autocomplete="on">
+      <div class="eyebrow">Welcome back</div>
+      <h2>Sign in to your board</h2>
+      <p class="muted" style="margin:0 0 18px">Use your team account to continue.</p>
+      <label class="f" for="username">Username</label>
+      <input id="username" name="username" autocomplete="username" required autofocus>
+      <label class="f" for="password" style="margin-top:12px">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:18px;padding:11px" type="submit">Sign in</button>
+      {% if error %}<div class="err" role="alert">{{ error }}</div>{% endif %}
+    </form>
+    <div class="team team-mobile">
+      <div class="eyebrow">Our team</div>
+      <ul>{% for n, r in team %}<li><b>{{ n }}</b> - {{ r }}</li>{% endfor %}</ul>
+    </div>
+  </section>
+</div>
+</body>
+</html>

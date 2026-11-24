@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Backlog{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><div class="eyebrow">Plan what comes next</div><h1>Backlog</h1>
+    <div class="sub">Drag tasks to put them in order. The top task is next. Sizes (XS to XL) are optional.</div></div>
+  <div class="row">
+    {% if not perms.rank_backlog %}<span class="ro-note">Only Product Owners and Admins can change the order</span>{% endif %}
+    <button class="btn btn-secondary" id="replenish">&#9889; Plan next tasks</button>
+  </div>
+</div>
+<div id="op-status" class="banner"></div>
+<div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:start" id="bl-grid">
+  <section>
+    {% if perms.create_card %}
+    <form class="panel row" id="quick-add" style="margin-bottom:14px;flex-wrap:nowrap">
+      <input id="qa-title" placeholder="Add to the bottom of the backlog…" class="grow" aria-label="New backlog item">
+      <select id="qa-type" style="width:auto">{% for k,v in type_labels.items() %}<option value="{{k}}">{{v}}</option>{% endfor %}</select>
+      <select id="qa-pri" style="width:auto">{% for p in priorities %}<option value="{{p}}" {{ 'selected' if p=='medium' }}>{{p|capitalize}}</option>{% endfor %}</select>
+      <button class="btn btn-primary" type="submit">Add</button>
+    </form>{% endif %}
+    <div class="panel-title"><h3>Tasks in order <span class="chip" id="bl-count"></span></h3><span class="small muted">&#9776; drag rows to change the order</span></div>
+    <div class="rank-list" id="rank-list"></div>
+  </section>
+  <aside class="panel gold-top"><div class="panel-title"><h3>Ready to Start</h3><span class="chip" id="rd-count"></span></div>
+    <div class="small muted" style="margin-bottom:10px">Tasks the team will start next.</div><div class="rank-list" id="ready-list"></div></aside>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+let D = null; const CAN_RANK = {{ 'true' if perms.rank_backlog else 'false' }}, CAN_EDIT = {{ 'true' if perms.edit_card else 'false' }};
+async function load(){
+  const r = await api('/api/backlog'); if(!r.ok) return; D = r.data;
+  const op = D.order_point;
+  $('#op-status').className = 'banner' + (op.triggered ? ' trigger' : '');
+  $('#op-status').innerHTML = op.enabled ? (op.triggered
+    ? `<span class="big">&#9888;</span><div class="grow"><b>Time to plan.</b> ${esc(op.ready_column)} has only ${op.ready_count} card(s), below the minimum of ${op.threshold}. Choose the next tasks now.</div>`
+    : `<span class="big">&#10004;</span><div class="grow"><b>Enough tasks are ready.</b> ${esc(op.ready_column)} has ${op.ready_count} card(s) (minimum ${op.threshold}).</div>`)
+    : '<div class="grow muted">Planning alerts are switched off. Admins can turn them on in Settings.</div>';
+  $('#bl-count').textContent = D.backlog.length; $('#rd-count').textContent = D.ready.length;
+  $('#rank-list').innerHTML = D.backlog.map((c,i)=>`
+    <div class="rank-row" data-id="${c.id}" draggable="${CAN_RANK}">
+      ${CAN_RANK?'<span class="grip">&#8942;&#8942;</span>':''}<span class="num">${i+1}</span>
+      <div class="ttl"><a href="/card/${c.id}" style="color:inherit">${esc(c.title)}</a>
+        <div class="small muted">${esc(c.key)} &middot; ${LABELS.type[c.task_type]}${c.epic?' &middot; '+esc(c.epic.name):''}${c.tags.length?' &middot; #'+c.tags.map(esc).join(' #'):''}</div></div>
+      <div class="size-btns" title="T-shirt size">${SIZES.map(s=>`<button data-size="${s}" class="${c.size===s?'on':''}" ${CAN_EDIT?'':'disabled'}>${s}</button>`).join('')}</div>
+      ${priBadge(c.priority)}${avatar(c.assignee)}</div>`).join('') || '<div class="empty panel">The backlog is empty. Nice work!</div>';
+  $('#ready-list').innerHTML = D.ready.map(c=>`<div class="rank-row" style="cursor:default"><div class="ttl">${esc(c.title)}<div class="small muted">${esc(c.key)}</div></div>${priBadge(c.priority)}</div>`).join('') || '<div class="empty">Empty. Time to replenish.</div>';
+  wire();
+}
+function wire(){
+  $$('.size-btns button').forEach(b=>b.onclick=async()=>{
+    const id=+b.closest('.rank-row').dataset.id, cur=D.backlog.find(c=>c.id===id).size;
+    await api('/api/cards/'+id,{method:'PATCH',body:{size: cur===b.dataset.size?null:b.dataset.size}}); load();
+  });
+  if(!CAN_RANK) return;
+  const list=$('#rank-list'); let dragged=null;
+  $$('.rank-row',list).forEach(row=>{
+    row.ondragstart=e=>{dragged=row;row.classList.add('dragging');e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',row.dataset.id);};
+    row.ondragend=()=>{row.classList.remove('dragging');dragged=null;};
+    row.ondragover=e=>{e.preventDefault(); if(!dragged||dragged===row) return;
+      const r=row.getBoundingClientRect(); list.insertBefore(dragged, e.clientY<r.top+r.height/2?row:row.nextSibling);};
+    row.ondrop=async e=>{e.preventDefault(); const ids=$$('.rank-row',list).map(x=>+x.dataset.id);
+      const r=await api('/api/backlog/rank',{method:'POST',body:{ordered_ids:ids}});
+      if(r.ok) toast('Order saved','The top task will be started first.','success',1800); load();};
+  });
+}
+document.addEventListener('DOMContentLoaded',()=>{
+  load();
+  $('#replenish').onclick=async()=>{ await load(); openReplenish(); };
+  const qa=$('#quick-add'); if(qa) qa.onsubmit=async e=>{e.preventDefault(); const t=$('#qa-title').value.trim(); if(!t) return;
+    const r=await api('/api/cards',{method:'POST',body:{title:t,task_type:$('#qa-type').value,priority:$('#qa-pri').value}});
+    if(r.ok){$('#qa-title').value='';toast('Added to backlog',r.data.card.key,'success',1800);load();} else toast('Could not add',r.data.error,'error');};
+  document.addEventListener('board_changed',debounce(load,300));
+});
+</script>
+{% endblock %}

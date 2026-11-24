@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Board{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Team task board</div>
+    <h1>Team board</h1>
+    <div class="sub" id="board-sub">Move cards from left to right as work moves forward. Each column can only hold so many cards at once.</div>
+  </div>
+  <div class="row">
+    {% if not perms.move_card %}<span class="ro-note">Read-only (Viewer)</span>{% endif %}
+    <button class="btn btn-secondary" id="standup-btn" title="Daily meeting mode">&#9201; Daily meeting</button>
+    <details class="menu"><summary class="btn btn-secondary">&#8681; Export</summary>
+      <div class="menu-pop">
+        <a href="{{ url_for('export_cards') }}">Task list (spreadsheet)</a>
+        <a href="{{ url_for('export_json') }}">Full board data (JSON)</a>
+        <a href="{{ url_for('export_pdf') }}">Summary report (PDF)</a>
+        <a href="{{ url_for('export_measures') }}">Success measures (spreadsheet)</a>
+      </div></details>
+    {% if perms.import %}<button class="btn btn-secondary" id="import-btn">&#8682; Import from spreadsheet</button>{% endif %}
+    {% if perms.create_card %}<button class="btn btn-primary" id="new-card">+ New card</button>{% endif %}
+  </div>
+</div>
+
+<div id="op-banner"></div>
+
+<section id="standup" class="panel gold-top hidden" style="margin-bottom:14px">
+  <div class="row" style="align-items:stretch;gap:20px">
+    <div class="timer-box" style="min-width:250px">
+      <div class="lbl">Daily meeting timer</div>
+      <div class="timer-digits" id="su-timer">15:00</div>
+      <div class="row" style="justify-content:center;margin-top:12px">
+        <button class="btn btn-primary btn-sm" id="su-start">Start</button>
+        <button class="btn btn-secondary btn-sm" style="color:#fff;border-color:rgba(255,255,255,.35)" id="su-pause">Pause</button>
+        <button class="btn btn-secondary btn-sm" style="color:#fff;border-color:rgba(255,255,255,.35)" id="su-reset">Reset</button>
+      </div>
+    </div>
+    <div class="grow">
+      <div class="panel-title"><h3>Who's talking?</h3><span class="small muted"><span class="legend-dot" style="background:var(--bright)"></span>Gold outline = blocked, waiting too long or not updated</span></div>
+      <div class="person-chips" id="su-people"></div>
+      <div class="small muted" style="margin-top:10px" id="su-hint">Pick a team member to see only their cards. For each card, say what was done, what comes next and what is in the way.</div>
+    </div>
+  </div>
+</section>
+
+<div class="toolbar" id="filters" role="search">
+  <div class="search"><input id="f-q" type="search" placeholder="Search title, SB-12, tag…" aria-label="Search cards"></div>
+  <select id="f-assignee" aria-label="Person"></select>
+  <select id="f-priority" aria-label="Priority"><option value="">Any priority</option>{% for p in priorities %}<option value="{{p}}">{{p|capitalize}}</option>{% endfor %}</select>
+  <select id="f-type" aria-label="Task type"><option value="">Any type</option>{% for k,v in type_labels.items() %}<option value="{{k}}">{{v}}</option>{% endfor %}</select>
+  <select id="f-cos" aria-label="Urgency"><option value="">Any urgency</option>{% for k,v in cos_labels.items() %}<option value="{{k}}">{{v}}</option>{% endfor %}</select>
+  <select id="f-tag" aria-label="Tag"></select>
+  <select id="f-aging" aria-label="Time open"><option value="">Any time open</option><option value="1">Open more than 1 day</option><option value="3">Open more than 3 days</option><option value="5">Open more than 5 days</option><option value="7">Open more than 7 days</option></select>
+  <label class="switch"><input type="checkbox" id="f-blocked"> Blocked only</label>
+  <span class="spacer"></span>
+  <label class="small muted" for="f-lane" style="font-weight:700">GROUP ROWS BY</label>
+  <select id="f-lane" aria-label="Group rows by">
+    <option value="">None</option><option value="assignee">Person</option><option value="priority">Priority</option>
+    <option value="epic">Project area</option><option value="cos">Urgency</option></select>
+  <button class="btn btn-ghost btn-sm" id="f-clear">Clear</button>
+  <span class="filter-count" id="f-count"></span>
+</div>
+
+<div class="board-wrap"><div id="board" class="board" aria-label="Task board"></div></div>
+{% endblock %}
+
+{% block scripts %}
+<script>window.BOARD_CFG = {sizes: {{ sizes|tojson }}};</script>
+<script src="{{ url_for('static', filename='js/board.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Team Meetings{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><div class="eyebrow">Regular team meetings</div><h1>Team Meetings</h1>
+    <div class="sub">A short daily meeting and a team review where the ideas become new tasks.</div></div>
+</div>
+<div class="tabs" id="tabs"><button class="tab active" data-t="su">Daily meeting</button><button class="tab" data-t="retro">Team review</button></div>
+
+<section id="su">
+  <div class="grid" style="grid-template-columns:minmax(260px,320px) minmax(0,1fr);align-items:start">
+    <div>
+      <div class="timer-box"><div class="lbl">15 minute timer</div><div class="timer-digits" id="timer">15:00</div>
+        <div class="row" style="justify-content:center;margin-top:14px"><button class="btn btn-primary" id="t-start">Start</button>
+          <button class="btn btn-secondary" style="color:#fff;border-color:rgba(255,255,255,.35)" id="t-pause">Pause</button>
+          <button class="btn btn-secondary" style="color:#fff;border-color:rgba(255,255,255,.35)" id="t-reset">Reset</button></div></div>
+      <div class="panel" style="margin-top:14px"><h3>Use the board</h3>
+        <p class="small muted">Open the board in daily meeting mode. It shows one team member at a time, and blocked or old cards have a gold outline.</p>
+        <a class="btn btn-navy" href="/?standup=1">Open the board &rarr;</a></div>
+    </div>
+    <div id="agenda" class="grid g2"></div>
+  </div>
+</section>
+
+<section id="retro" hidden>
+  <div class="toolbar"><select id="r-pick" style="min-width:240px" aria-label="Team review"></select>
+    <span class="spacer"></span><button class="btn btn-primary btn-sm" id="r-new">+ New team review</button></div>
+  <div id="r-board"></div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+let B=null, RT=null; const CAN_CER={{ 'true' if perms.ceremony else 'false' }}, CAN_CREATE={{ 'true' if perms.create_card else 'false' }};
+$$('#tabs .tab').forEach(t=>t.onclick=()=>{$$('#tabs .tab').forEach(x=>x.classList.toggle('active',x===t));$('#su').hidden=t.dataset.t!=='su';$('#retro').hidden=t.dataset.t!=='retro';});
+
+/* ---- daily meeting ---- */
+async function loadAgenda(){
+  const r=await api('/api/board'); if(!r.ok) return; B=r.data;
+  const dayAgo=Date.now()-36*3600*1000;
+  $('#agenda').innerHTML=B.users.filter(u=>u.role!=='viewer').map(u=>{
+    const mine=B.cards.filter(c=>c.assignee&&c.assignee.id===u.id);
+    const done=mine.filter(c=>c.completed_at&&new Date(c.completed_at).getTime()>dayAgo);
+    const prog=mine.filter(c=>['active','review'].includes(c.column_kind)&&!c.blocked);
+    const bl=mine.filter(c=>c.blocked||(c.stale&&c.column_kind!=='done'));
+    const li=(a,empty)=>a.length?a.map(c=>`<li><a href="/card/${c.id}"><b>${esc(c.key)}</b></a> ${esc(c.title)} ${c.aging_level!=='ok'&&c.column_kind!=='done'?`<span class="age ${c.aging_level}">${Math.round(c.aging_days)}d</span>`:''}${c.blocked&&c.block_reason?`<div class="small" style="color:var(--magenta)">&#9888; ${esc(c.block_reason)}</div>`:''}</li>`).join(''):`<li class="muted">${empty}</li>`;
+    return `<article class="panel ${bl.length?'hl-row':''}"><div class="row" style="margin-bottom:8px">${avatar(u,'lg')}<div><b>${esc(u.name)}</b><div class="small muted">${prog.length} in progress &middot; ${bl.length} blocked or not updated</div></div></div>
+      <div class="eyebrow">Finished recently</div><ul class="checklist small">${li(done,'Nothing finished in the last day or so')}</ul>
+      <div class="eyebrow" style="margin-top:8px">In progress</div><ul class="checklist small">${li(prog,'Nothing in progress')}</ul>
+      <div class="eyebrow" style="margin-top:8px;color:var(--magenta)">Problems</div><ul class="checklist small">${li(bl,'No problems')}</ul></article>`;}).join('');
+}
+let timer;
+
+/* ---- team review ---- */
+const CAT_CLASS=['c-a','c-b','c-c'];
+async function loadRetros(sel){
+  const r=await api('/api/retros'); if(!r.ok) return;
+  const pick=$('#r-pick'); pick.innerHTML=r.data.retros.map(x=>`<option value="${x.id}">${esc(x.name)} (${x.fmt==='wbi'?'What went well / Problems / Actions':'Start / Stop / Continue'})</option>`).join('')||'<option value="">No team reviews yet</option>';
+  if(sel) pick.value=sel; if(pick.value) loadRetro(+pick.value); else $('#r-board').innerHTML='<div class="empty panel">Create your first team review to get started.</div>';
+}
+async function loadRetro(id){
+  const r=await api('/api/retros/'+id); if(!r.ok) return; RT=r.data.retro;
+  $('#r-board').innerHTML=`<div class="retro">${RT.categories.map((c,i)=>{
+    const items=RT.items.filter(x=>x.category===c.key).sort((a,b)=>b.votes-a.votes);
+    return `<div class="retro-col ${CAT_CLASS[i]}"><h3>${esc(c.label)} <span class="chip" style="background:rgba(255,255,255,.18);color:#fff">${items.length}</span></h3>
+      ${items.map(x=>`<div class="retro-item"><div>${esc(x.text)}</div><div class="meta"><span>${esc(x.author||'')}</span><span class="spacer"></span>
+        ${x.card_key?`<a class="chip" href="/card/${x.card_id}">&#10003; ${x.card_key}</a>`:(CAN_CREATE?`<button class="btn btn-ghost btn-sm" data-conv="${x.id}" title="Create a backlog card from this item">&rarr; Add to backlog</button>`:'')}
+        <button class="vote" data-vote="${x.id}" title="Vote">&#9650; ${x.votes}</button>${CAN_CER?`<button class="btn btn-ghost btn-sm" data-rm="${x.id}" aria-label="Delete">&times;</button>`:''}</div></div>`).join('')}
+      ${CAN_CER?`<div class="row" style="margin-top:auto;flex-wrap:nowrap"><input data-add="${c.key}" placeholder="Add a note…" class="grow"><button class="btn btn-secondary btn-sm" data-addb="${c.key}">Add</button></div>`:''}</div>`;}).join('')}</div>
+    <p class="small muted" style="margin-top:12px">Tip: use <b>&rarr; Add to backlog</b> on an action item to turn it into a backlog card.</p>`;
+  const add=async k=>{const i=$(`[data-add="${k}"]`); const v=i.value.trim(); if(!v) return; const r=await api(`/api/retros/${RT.id}/items`,{method:'POST',body:{category:k,text:v}}); r.ok?loadRetro(RT.id):toast('Could not add',r.data.error,'error');};
+  $$('[data-add]').forEach(i=>i.addEventListener('keydown',e=>{if(e.key==='Enter')add(i.dataset.add);}));
+  $$('[data-addb]').forEach(b=>b.onclick=()=>add(b.dataset.addb));
+  $$('[data-vote]').forEach(b=>b.onclick=async()=>{await api(`/api/retro-items/${b.dataset.vote}/vote`,{method:'POST',body:{}});loadRetro(RT.id);});
+  $$('[data-rm]').forEach(b=>b.onclick=async()=>{await api(`/api/retro-items/${b.dataset.rm}`,{method:'DELETE'});loadRetro(RT.id);});
+  $$('[data-conv]').forEach(b=>b.onclick=async()=>{const r=await api(`/api/retro-items/${b.dataset.conv}/convert`,{method:'POST',body:{}});
+    r.ok?(toast('Added to the backlog',r.data.card.key+' created from this item.','success'),loadRetro(RT.id)):toast('Could not convert',r.data.error,'error');});
+}
+function newRetro(){
+  const m=openModal({title:'New team review',size:'narrow',body:`<label class="f" for="rn">Name</label><input id="rn" placeholder="Sprint 5 team review">
+    <label class="f" for="rf" style="margin-top:12px">Format</label><select id="rf"><option value="wbi">What went well / Problems / Action items</option><option value="ssc">Start / Stop / Continue</option></select>`,
+    foot:'<button class="btn btn-secondary" data-no>Cancel</button><button class="btn btn-primary" data-go>Create</button>'});
+  $('[data-no]',m.el).onclick=m.close;
+  $('[data-go]',m.el).onclick=async()=>{const r=await api('/api/retros',{method:'POST',body:{name:$('#rn',m.el).value||'Team review',fmt:$('#rf',m.el).value}});
+    if(r.ok){m.close();loadRetros(r.data.id);} else toast('Could not create',r.data.error,'error');};
+}
+document.addEventListener('DOMContentLoaded',()=>{
+  timer=new CountdownTimer($('#timer'),900);
+  $('#t-start').onclick=()=>timer.start();$('#t-pause').onclick=()=>timer.pause();$('#t-reset').onclick=()=>timer.reset();
+  loadAgenda(); loadRetros();
+  $('#r-pick').onchange=e=>e.target.value&&loadRetro(+e.target.value);
+  $('#r-new').onclick=newRetro;
+  document.addEventListener('board_changed',debounce(e=>{loadAgenda(); if(RT&&e.detail&&e.detail.kind==='retro') loadRetro(RT.id);},300));
+});
+</script>
+{% endblock %}
